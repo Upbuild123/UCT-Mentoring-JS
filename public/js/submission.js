@@ -201,6 +201,8 @@ document.getElementById('submit-btn').addEventListener('click', async () => {
   document.getElementById('progress-area').style.display = 'block';
   const progressMsg = document.getElementById('progress-msg');
   progressMsg.textContent = 'Uploading… 0%';
+  document.getElementById('progress-bar-fill').style.width = '0%';
+  document.getElementById('progress-area').scrollIntoView({ behavior: 'smooth', block: 'center' });
 
   try {
     await new Promise((resolve, reject) => {
@@ -210,9 +212,10 @@ document.getElementById('submit-btn').addEventListener('click', async () => {
       xhr.upload.addEventListener('progress', e => {
         if (e.lengthComputable) {
           const pct = Math.round((e.loaded / e.total) * 100);
+          const mb = n => Math.round(n / 1024 / 1024);
           fill.style.width = `${pct}%`;
-          progressMsg.firstChild.textContent = pct < 100
-            ? `Uploading… ${pct}%`
+          progressMsg.textContent = pct < 100
+            ? `Uploading… ${pct}% (${mb(e.loaded)} of ${mb(e.total)} MB)`
             : 'Upload complete. Finishing up…';
         }
       });
