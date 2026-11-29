@@ -228,7 +228,7 @@ document.getElementById('submit-btn').addEventListener('click', async () => {
           reject(new Error(message));
         }
       };
-      xhr.onerror = () => reject(new Error('Network error during upload. Please check your connection and try again.'));
+      xhr.onerror = () => reject(new Error('The upload was interrupted before it finished. Please check your internet connection and try again.'));
       xhr.send(formData);
     });
     localStorage.removeItem(DRAFT_KEY);
@@ -239,7 +239,7 @@ document.getElementById('submit-btn').addEventListener('click', async () => {
   } catch (err) {
     document.getElementById('submit-btn').disabled = false;
     document.getElementById('progress-area').style.display = 'none';
-    showBanner(bannerArea, err.message);
+    showBanner(bannerArea, `${err.message} Your answers are saved on this page, so you can try again.`, 'error', { persistent: true });
   }
 });
 

@@ -56,9 +56,30 @@ router.get('/check-duplicate', async (req, res, next) => {
   }
 });
 
-router.post('/submit', upload.single('video'), async (req, res, next) => {
+// Log each upload's start and how it ended, so an upload cut off partway leaves a trace
+function logUpload(req, res, next) {
+  const mb = bytes => (bytes / 1024 / 1024).toFixed(1);
+  const expected = Number(req.headers['content-length'] || 0);
+  const startBytes = req.socket.bytesRead;
+  const started = Date.now();
+  let finished = false;
+  console.log(`Upload started: ${mb(expected)} MB expected`);
+  res.on('finish', () => {
+    finished = true;
+    console.log(`Upload finished: status ${res.statusCode}, ${mb(expected)} MB in ${Math.round((Date.now() - started) / 1000)}s`);
+  });
+  req.on('close', () => {
+    if (finished || req.complete) return;
+    const received = req.socket.bytesRead - startBytes;
+    console.log(`Upload cut off: ${mb(received)} of ${mb(expected)} MB received after ${Math.round((Date.now() - started) / 1000)}s`);
+  });
+  next();
+}
+
+router.post('/submit', logUpload, upload.single('video'), async (req, res, next) => {
   try {
     const { student_id, round, competency_ratings, reflections } = req.body;
+    console.log(`Upload received: student ${student_id}, round ${round}, ${req.file ? (req.file.size / 1024 / 1024).toFixed(1) : 0} MB`);
     const mentor_token = crypto.randomUUID();
 
     const { data: existing } = await supabase
@@ -103,6 +124,8 @@ router.post('/submit', upload.single('video'), async (req, res, next) => {
 
     res.json({ assessment_id: data.id });
   } catch (err) {
+    // A failed submission is not processed, so don't leave its upload on disk
+    if (req.file) fs.unlink(req.file.path, () => {});
     next(err);
   }
 });
