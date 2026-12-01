@@ -14,6 +14,62 @@ const upload = multer({
   limits: { fileSize: 5 * 1024 * 1024 * 1024 },
 });
 
+// Recordings arrive in chunks: Railway cuts off any single request after 5 minutes,
+// which a large file on a slow connection can exceed. Chunks are joined on submit.
+const CHUNK_DIR = path.join('uploads', 'chunks');
+const UPLOAD_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const MAX_CHUNKS = 400;
+
+function chunkFolder(uploadId) {
+  if (!UPLOAD_ID.test(uploadId || '')) return null;
+  return path.join(CHUNK_DIR, uploadId.toLowerCase());
+}
+
+async function assembleChunks(uploadId, count, fileName) {
+  const folder = chunkFolder(uploadId);
+  const total = parseInt(count);
+  if (!folder || !(total > 0 && total <= MAX_CHUNKS)) throw Object.assign(new Error('Invalid upload.'), { status: 400 });
+  for (let i = 0; i < total; i++) {
+    if (!fs.existsSync(path.join(folder, String(i)))) {
+      throw Object.assign(new Error('Part of the recording is missing. Please try submitting again.'), { status: 400 });
+    }
+  }
+  const ext = path.extname(fileName || '').toLowerCase().replace(/[^.a-z0-9]/g, '');
+  const target = path.join('uploads', `${uploadId.toLowerCase()}${ext}`);
+  const out = fs.createWriteStream(target);
+  for (let i = 0; i < total; i++) {
+    await new Promise((resolve, reject) => {
+      const input = fs.createReadStream(path.join(folder, String(i)));
+      input.on('error', reject);
+      input.on('end', resolve);
+      input.pipe(out, { end: false });
+    });
+  }
+  await new Promise((resolve, reject) => { out.on('error', reject); out.end(resolve); });
+  fs.rmSync(folder, { recursive: true, force: true });
+  return { path: target, size: fs.statSync(target).size };
+}
+
+// Remove chunks from uploads that were abandoned more than 12 hours ago
+setInterval(() => {
+  if (!fs.existsSync(CHUNK_DIR)) return;
+  for (const name of fs.readdirSync(CHUNK_DIR)) {
+    const folder = path.join(CHUNK_DIR, name);
+    try {
+      if (Date.now() - fs.statSync(folder).mtimeMs > 12 * 60 * 60 * 1000) fs.rmSync(folder, { recursive: true, force: true });
+    } catch {}
+  }
+}, 60 * 60 * 1000).unref();
+
+router.post('/upload-chunk', express.raw({ type: '*/*', limit: '20mb' }), (req, res) => {
+  const folder = chunkFolder(req.query.upload_id);
+  const index = parseInt(req.query.index);
+  if (!folder || !(index >= 0 && index < MAX_CHUNKS) || !req.body?.length) return res.status(400).json({ error: 'Invalid chunk.' });
+  fs.mkdirSync(folder, { recursive: true });
+  fs.writeFileSync(path.join(folder, String(index)), req.body);
+  res.json({ received: index });
+});
+
 async function requireMentorAccess(req, res, next) {
   if (isAdmin(req)) return next();
   const token = req.query.token;
@@ -77,9 +133,13 @@ function logUpload(req, res, next) {
 }
 
 router.post('/submit', logUpload, upload.single('video'), async (req, res, next) => {
+  let assembled = null;
   try {
-    const { student_id, round, competency_ratings, reflections } = req.body;
-    console.log(`Upload received: student ${student_id}, round ${round}, ${req.file ? (req.file.size / 1024 / 1024).toFixed(1) : 0} MB`);
+    const { student_id, round, competency_ratings, reflections, upload_id, chunk_count, file_name } = req.body;
+    // The recording either came in chunks (the submission page) or as one file (older clients)
+    if (upload_id) assembled = await assembleChunks(upload_id, chunk_count, file_name);
+    const size = assembled ? assembled.size : req.file ? req.file.size : 0;
+    console.log(`Upload received: student ${student_id}, round ${round}, ${(size / 1024 / 1024).toFixed(1)} MB${assembled ? ` from ${chunk_count} chunks` : ''}`);
     const mentor_token = crypto.randomUUID();
 
     const { data: existing } = await supabase
@@ -112,9 +172,9 @@ router.post('/submit', logUpload, upload.single('video'), async (req, res, next)
     if (error) throw error;
 
     // Keep the original extension so the Drive copy is saved as .mp4 / .mp3 / etc.
-    let videoPath = req.file ? req.file.path : null;
+    let videoPath = assembled ? assembled.path : req.file ? req.file.path : null;
     const ext = req.file ? path.extname(req.file.originalname).toLowerCase() : '';
-    if (videoPath && ext) {
+    if (req.file && ext) {
       fs.renameSync(videoPath, videoPath + ext);
       videoPath += ext;
     }
@@ -126,6 +186,7 @@ router.post('/submit', logUpload, upload.single('video'), async (req, res, next)
   } catch (err) {
     // A failed submission is not processed, so don't leave its upload on disk
     if (req.file) fs.unlink(req.file.path, () => {});
+    if (assembled) fs.unlink(assembled.path, () => {});
     next(err);
   }
 });

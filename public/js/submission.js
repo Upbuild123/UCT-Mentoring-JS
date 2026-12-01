@@ -164,6 +164,56 @@ document.getElementById('video-file').addEventListener('change', e => {
   }
 });
 
+// Recordings are sent in pieces: the hosting service cuts off any single upload after
+// 5 minutes, which a large recording on a slow connection can exceed
+const CHUNK_SIZE = 16 * 1024 * 1024;
+
+function sendChunk(uploadId, index, blob, onProgress) {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', `/api/assessments/upload-chunk?upload_id=${uploadId}&index=${index}`);
+    xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+    xhr.upload.addEventListener('progress', e => { if (e.lengthComputable) onProgress(e.loaded); });
+    xhr.onload = () => (xhr.status >= 200 && xhr.status < 300 ? resolve() : reject(new Error(`Upload error ${xhr.status}`)));
+    xhr.onerror = () => reject(new Error('network'));
+    xhr.send(blob);
+  });
+}
+
+async function uploadInChunks(file) {
+  // Older Safari lacks randomUUID, so build a UUID from random bytes there
+  const uploadId = crypto.randomUUID ? crypto.randomUUID()
+    : ([1e7] + -1e3 + -4e3 + -8e3 + -1e11).replace(/[018]/g, c => (c ^ (crypto.getRandomValues(new Uint8Array(1))[0] & (15 >> (c / 4)))).toString(16));
+  const count = Math.ceil(file.size / CHUNK_SIZE);
+  const progressMsg = document.getElementById('progress-msg');
+  const fill = document.getElementById('progress-bar-fill');
+  const mb = n => Math.round(n / 1024 / 1024);
+  let done = 0;
+  const show = current => {
+    const sent = Math.min(file.size, done + current);
+    const pct = Math.round((sent / file.size) * 100);
+    fill.style.width = `${pct}%`;
+    progressMsg.textContent = `Uploading… ${pct}% (${mb(sent)} of ${mb(file.size)} MB)`;
+  };
+  for (let i = 0; i < count; i++) {
+    const blob = file.slice(i * CHUNK_SIZE, Math.min(file.size, (i + 1) * CHUNK_SIZE));
+    // Retry a dropped piece a few times before giving up, so a brief connection blip doesn't fail the upload
+    for (let attempt = 1; ; attempt++) {
+      try {
+        await sendChunk(uploadId, i, blob, show);
+        break;
+      } catch (err) {
+        if (attempt >= 5) throw new Error('The upload was interrupted before it finished. Please check your internet connection and try again.');
+        progressMsg.textContent = `Connection hiccup, retrying… (${mb(done)} of ${mb(file.size)} MB sent)`;
+        await new Promise(r => setTimeout(r, 2000 * attempt));
+      }
+    }
+    done += blob.size;
+    show(0);
+  }
+  return uploadId;
+}
+
 document.getElementById('submit-btn').addEventListener('click', async () => {
   const bannerArea = document.getElementById('submit-error-area');
   const studentId = document.getElementById('student-select').value;
@@ -190,13 +240,6 @@ document.getElementById('submit-btn').addEventListener('click', async () => {
     reflections[ta.dataset.question] = ta.value.trim();
   }
 
-  const formData = new FormData();
-  formData.append('student_id', studentId);
-  formData.append('round', round);
-  formData.append('competency_ratings', JSON.stringify(ratings));
-  formData.append('reflections', JSON.stringify(reflections));
-  formData.append('video', videoFile);
-
   document.getElementById('submit-btn').disabled = true;
   document.getElementById('progress-area').style.display = 'block';
   const progressMsg = document.getElementById('progress-msg');
@@ -205,32 +248,22 @@ document.getElementById('submit-btn').addEventListener('click', async () => {
   document.getElementById('progress-area').scrollIntoView({ behavior: 'smooth', block: 'center' });
 
   try {
-    await new Promise((resolve, reject) => {
-      const xhr = new XMLHttpRequest();
-      xhr.open('POST', '/api/assessments/submit');
-      const fill = document.getElementById('progress-bar-fill');
-      xhr.upload.addEventListener('progress', e => {
-        if (e.lengthComputable) {
-          const pct = Math.round((e.loaded / e.total) * 100);
-          const mb = n => Math.round(n / 1024 / 1024);
-          fill.style.width = `${pct}%`;
-          progressMsg.textContent = pct < 100
-            ? `Uploading… ${pct}% (${mb(e.loaded)} of ${mb(e.total)} MB)`
-            : 'Upload complete. Finishing up…';
-        }
-      });
-      xhr.onload = () => {
-        if (xhr.status >= 200 && xhr.status < 300) {
-          resolve();
-        } else {
-          let message = 'Submission failed';
-          try { message = JSON.parse(xhr.responseText).error || message; } catch {}
-          reject(new Error(message));
-        }
-      };
-      xhr.onerror = () => reject(new Error('The upload was interrupted before it finished. Please check your internet connection and try again.'));
-      xhr.send(formData);
-    });
+    const uploadId = await uploadInChunks(videoFile);
+    progressMsg.textContent = 'Upload complete. Finishing up…';
+
+    const formData = new FormData();
+    formData.append('student_id', studentId);
+    formData.append('round', round);
+    formData.append('competency_ratings', JSON.stringify(ratings));
+    formData.append('reflections', JSON.stringify(reflections));
+    formData.append('upload_id', uploadId);
+    formData.append('chunk_count', String(Math.ceil(videoFile.size / CHUNK_SIZE)));
+    formData.append('file_name', videoFile.name);
+    const res = await fetch('/api/assessments/submit', { method: 'POST', body: formData });
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      throw new Error(body.error || 'Submission failed.');
+    }
     localStorage.removeItem(DRAFT_KEY);
     document.getElementById('progress-area').style.display = 'none';
     const successArea = document.getElementById('success-area');
