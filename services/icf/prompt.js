@@ -80,7 +80,8 @@ FEEDBACK WRITING
 
 COMPETENCY 1 (ETHICS)
 - Do not mark Not Observed on thin evidence; describe any concern instead so the mentor coach can decide. Leave the concern fields empty when there is none.
-- Write the comment as evidence of alignment with the ICF Code of Ethics and the coach role: what the coach did, with timestamps and verbatim quotes. Do not add hedging such as "but advice was not the main mode," and do not add a closing sentence stating that no directive advice was found. Name the directive-advice standard only when a concern applies: quote the statement with its timestamp and say which kind of directive phrasing it is.
+- Write the comment as a short summary statement (2 to 3 sentences) of what the coach did, or did not do, that is consistent with how ICF defines the role of the coach and the ICF Code of Ethics: for example, partnering with the client, keeping the client in charge of their agenda and choices, inviting rather than directing, and staying in a coaching rather than consulting, therapeutic, or advising role. Do not use quotes or timestamps in the comment. Do not add hedging such as "but advice was not the main mode."
+- Only when a concern applies, describe it in the concern field, with the timestamp and the statement in question, and say which kind of directive phrasing or role issue it is.
 
 CONSISTENCY CHECK BEFORE ANSWERING
 - Every statement you were asked for has a rating and evidence.
@@ -166,7 +167,7 @@ ${competency.statements.map(s => `${s.id} ${s.text}`).join('\n')}`;
 
 function feedbackTask(statementDrafts) {
   return `Below are the drafted ratings, evidence, and comments for statements A3.1 to A8.3. Using them, the transcript, and the mentor coach's strengths and development notes:
-1. Draft Competency 1 (ethics): any concern for Q1 and Q2, and the comment.
+1. Draft Competency 1 (ethics): any concern for Q1 and Q2, and the comment as a short summary statement without quotes.
 2. Draft the Observation Feedback: 2-3 areas of strength and 2-3 areas for development.
 3. List short notes for the mentor coach on the statements where the draft is least confident, needs verification against the recording, or where the Minimum Skills check pointed a different way than the BARS rating.
 
