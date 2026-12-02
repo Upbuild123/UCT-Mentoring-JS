@@ -132,6 +132,21 @@ function logUpload(req, res, next) {
   next();
 }
 
+// The student saw an error on screen; tell the coordinator so nobody is left stuck
+async function alertSubmitFailure(body, err) {
+  try {
+    const { data: student } = await supabase.from('students').select('name').eq('id', parseInt(body?.student_id)).maybeSingle();
+    await require('../services/email').sendAdminErrorAlert({
+      assessmentId: '-',
+      studentName: student?.name || `student ${body?.student_id || '?'}`,
+      roundNum: body?.round || '?',
+      errorMessage: err.message,
+      step: 'Recording submission',
+      action: 'The student saw an error and needs to submit again. Check the Railway logs if it keeps failing.',
+    });
+  } catch {}
+}
+
 router.post('/submit', logUpload, upload.single('video'), async (req, res, next) => {
   let assembled = null;
   try {
@@ -187,6 +202,7 @@ router.post('/submit', logUpload, upload.single('video'), async (req, res, next)
     // A failed submission is not processed, so don't leave its upload on disk
     if (req.file) fs.unlink(req.file.path, () => {});
     if (assembled) fs.unlink(assembled.path, () => {});
+    alertSubmitFailure(req.body, err);
     next(err);
   }
 });

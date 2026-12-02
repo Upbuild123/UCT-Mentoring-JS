@@ -131,7 +131,31 @@ async function processAssessment(assessmentId, videoPath) {
   }
 }
 
-async function generateAndSendPdf(assessmentId) {
+// Email the coordinator when a step after the recording fails, then rethrow
+async function alertOnFailure(assessmentId, step, action, work) {
+  try {
+    return await work();
+  } catch (err) {
+    try {
+      const { data: a } = await supabase.from('assessments').select('round, students(name)').eq('id', assessmentId).single();
+      await email.sendAdminErrorAlert({
+        assessmentId,
+        studentName: a?.students?.name || 'Unknown',
+        roundNum: a?.round || '?',
+        errorMessage: err.message,
+        step,
+        action,
+      });
+    } catch {}
+    throw err;
+  }
+}
+
+function generateAndSendPdf(assessmentId) {
+  return alertOnFailure(assessmentId, 'Assessment PDF', 'The mentor\'s answers are saved. Ask the mentor to submit their assessment again to retry.', () => buildAndSendPdf(assessmentId));
+}
+
+async function buildAndSendPdf(assessmentId) {
   const { data: assessment } = await supabase
     .from('assessments')
     .select('*, students(name, email, mentor_id, mentors(name, email)), mentor_feedback(feedback_text, mentor_ratings)')
@@ -182,7 +206,11 @@ async function generateAndSendPdf(assessmentId) {
   return pdfDriveUrl;
 }
 
-async function savePostReflection(assessmentId) {
+function savePostReflection(assessmentId) {
+  return alertOnFailure(assessmentId, 'Post-Meeting Reflection', 'The student\'s answers are saved. Ask the student to submit the reflection again to retry.', () => buildPostReflection(assessmentId));
+}
+
+async function buildPostReflection(assessmentId) {
   const { data: assessment } = await supabase
     .from('assessments')
     .select('*, students(name, mentors(name, email))')

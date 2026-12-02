@@ -140,17 +140,20 @@ async function sendMentorReminder({ mentorEmail, mentorName, studentName, roundN
   });
 }
 
-async function sendAdminErrorAlert({ assessmentId, studentName, roundNum, errorMessage }) {
+const escapeHtml = text => String(text ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+// Tells the coordinator something failed, so a stuck student or mentor is caught the same day
+async function sendAdminErrorAlert({ assessmentId, studentName, roundNum, errorMessage, step = 'Processing', action = 'Log in to the admin panel to retry.' }) {
   await getClient().emails.send({
     from: FROM(),
-    to: 'michael@upbuild.com',
-    subject: `Processing Error: ${studentName} Round ${roundNum}`,
-    html: `<p>An assessment failed to process.</p>
-<p><strong>Student:</strong> ${studentName}<br>
-<strong>Round:</strong> ${roundNum}<br>
-<strong>Assessment ID:</strong> ${assessmentId}<br>
-<strong>Error:</strong> ${errorMessage}</p>
-<p>Log in to the admin panel to retry.</p>`,
+    to: process.env.ADMIN_ALERT_EMAIL || 'michael@upbuild.com',
+    subject: `${step} failed: ${studentName} Round ${roundNum}`,
+    html: `<p>${escapeHtml(step)} failed.</p>
+<p><strong>Student:</strong> ${escapeHtml(studentName)}<br>
+<strong>Round:</strong> ${escapeHtml(roundNum)}<br>
+<strong>Assessment ID:</strong> ${escapeHtml(assessmentId)}<br>
+<strong>Error:</strong> ${escapeHtml(errorMessage)}</p>
+<p>${escapeHtml(action)}</p>`,
   });
 }
 
