@@ -101,7 +101,7 @@ ${transcript}
 
 ## OUTPUT STRUCTURE
 
-Use exactly these six sections, in this order, each with a ## markdown heading. Use a blank line between every element.
+Use exactly these seven sections, in this order, each with a ## markdown heading. Use a blank line between every element.
 
 ## Strengths
 
@@ -150,6 +150,20 @@ Then one sentence on which level the coach mostly worked at.
 ### [Short title]
 
 > "The client's words" (timestamp if available)
+
+## ICF Core Competencies
+
+A first read of the session against the ICF Core Competencies at the ACC level, to help the mentor prepare. The mentor makes the actual ICF assessment after the mentoring session. Rate Competencies 3 to 8 using exactly one of: Exceeds Standard, Meets Standard, Below Standard, Does Not Meet Standard. Most competencies in a typical ACC-level session are Meets Standard or Below Standard; use Exceeds Standard and Does Not Meet Standard only when the transcript clearly shows it. For each, use exactly this shape:
+
+### [Number]. [Competency name]
+
+**[Rating].** One sentence on the evidence, naming what the coach did or missed.
+
+Use these six, in this order: 3. Establishes and Maintains Agreements; 4. Cultivates Trust and Safety; 5. Maintains Presence; 6. Listens Actively; 7. Evokes Awareness; 8. Facilitates Client Growth.
+
+Then end the section with one line, with no rating:
+
+**Competencies 1 and 2 (Ethical Practice, Coaching Mindset):** one sentence on whether the coach stayed in the coach role (coaching rather than consulting, therapy, or advice) and any ethical concern, or "No concerns observed."
 
 ---
 
