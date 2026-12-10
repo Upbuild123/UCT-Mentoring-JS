@@ -36,14 +36,16 @@ if (require.main === module) {
   server.headersTimeout = 30 * 60 * 1000;
 
   // Supabase's free tier pauses projects after 7 days without activity, so touch the
-  // database once a day to keep it awake between courses
+  // database twice a day to keep it awake between courses. It reads real rows: a count-only
+  // request did not stop Supabase from flagging the project as inactive.
   const keepDatabaseAwake = async () => {
-    const { error } = await require('./services/supabase')
-      .from('mentors').select('id', { count: 'exact', head: true });
-    if (error) console.error('Daily database keep-alive failed:', error.message);
+    const { data, error } = await require('./services/supabase')
+      .from('assessments').select('id, status').order('id', { ascending: false }).limit(5);
+    if (error) console.error('Database keep-alive failed:', error.message);
+    else console.log(`Database keep-alive ok (${data.length} rows read)`);
   };
   keepDatabaseAwake();
-  setInterval(keepDatabaseAwake, 24 * 60 * 60 * 1000);
+  setInterval(keepDatabaseAwake, 12 * 60 * 60 * 1000);
 }
 
 module.exports = app;
